@@ -27,7 +27,10 @@
 
 #include <stdint.h>
 
+// The deepest nesting of states, the top state included; a build may override it
+#ifndef CYB_MAX_DEPTH
 #define CYB_MAX_DEPTH 8
+#endif
 
 typedef int CybSignal;
 typedef int CybState;
@@ -55,11 +58,21 @@ enum {
     CYB_RET_TRAN,
 };
 
+// The errors reported through CybHsm_on_error
+enum {
+    CYB_ERR_DEPTH = 1,  // a transition path deeper than CYB_MAX_DEPTH
+    CYB_ERR_REENTRY,    // a dispatch while the machine is dispatching
+    CYB_ERR_CHOICE,     // a choice without a true branch (raised by the handler)
+};
+
 typedef struct {
     CybStateHandler current_;
     CybStateHandler effective_;
     CybStateHandler target_;
+    int busy_;
 } CybHsm;
+
+typedef void (*CybErrorHandler)(CybHsm *const me, int code);
 
 #define CYB_MSM_UPCAST(me) ((CybHsm *)(me))
 #define CYB_STATE_CAST(handler) ((CybStateHandler)(handler))
@@ -94,6 +107,11 @@ CybState CybHsm_top(void *const me, const CybEvt *const event);
 void CybHsm_ctor(CybHsm *const me, CybStateHandler initial);
 void CybMsm_init(CybHsm *me, const CybEvt *const event);
 CybState CybMsm_dispatch(CybHsm *me, const CybEvt *const event);
+CybState CybMsm_simple_dispatch(CybHsm *me, CybSignal signal);
+
+// The error hook, NULL by default
+extern CybErrorHandler CybHsm_on_error;
+void CybHsm_error(void *const me, int code);
 
 #ifdef __cplusplus
 }

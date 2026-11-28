@@ -25,12 +25,22 @@
 #include "hsm.h"
 #include <stddef.h>
 
-const CybEvt standard_events[] = {
+static const CybEvt standard_events[CYB_USER_SIG] = {
     {(CybSignal)(CYB_EMPTY_SIG)},
     {(CybSignal)(CYB_ENTRY_SIG)},
     {(CybSignal)(CYB_EXIT_SIG)},
     {(CybSignal)(CYB_INIT_SIG)},
+    {(CybSignal)(CYB_VERTEX_SIG)},
 };
+
+CybErrorHandler CybHsm_on_error = NULL;
+
+void CybHsm_error(void *const me, int code)
+{
+    if (CybHsm_on_error != NULL) {
+        CybHsm_on_error((CybHsm *)me, code);
+    }
+}
 
 CybState CybHsm_top(void *const me, const CybEvt *const event)
 {
@@ -40,7 +50,16 @@ CybState CybHsm_top(void *const me, const CybEvt *const event)
     return (CybState)(CYB_RET_IGNORED);
 }
 
-static void do_transition(CybHsm *me)
+static void set_current(CybHsm *me, CybStateHandler state)
+{
+    me->current_ = state;
+    me->effective_ = state;
+    me->target_ = NULL;
+}
+
+// Leave the states up to the common ancestor of the source and the target,
+// enter the states down to the target; 0 on success
+static int do_transition(CybHsm *me)
 {
     CybStateHandler source = me->current_;
     CybStateHandler effective = me->effective_;
@@ -55,23 +74,26 @@ static void do_transition(CybHsm *me)
     if (source == target) {
         source(me, &standard_events[CYB_EXIT_SIG]);
         target(me, &standard_events[CYB_ENTRY_SIG]);
-
-        me->current_ = target;
-        me->effective_ = target;
-        me->target_ = NULL;
-        return;
+        set_current(me, target);
+        return 0;
     }
 
     CybStateHandler path[CYB_MAX_DEPTH];
+    const ptrdiff_t path_size = (ptrdiff_t)(sizeof(path) / sizeof(path[0]));
     ptrdiff_t top = 0;
     ptrdiff_t lca = -1;
 
     path[0] = target;
-	
-    // Make the path from the current state to the most distant parent
+
+    // Make the path from the target to the most distant parent
     while (target != &CybHsm_top) {
         target(me, &standard_events[CYB_EMPTY_SIG]);
         target = me->effective_;
+        if (top + 1 >= path_size) {
+            CybHsm_error(me, CYB_ERR_DEPTH);
+            set_current(me, source);
+            return -1;
+        }
         path[++top] = target;
 
         if (target == source) { // Exit if came to the self
@@ -86,8 +108,7 @@ static void do_transition(CybHsm *me)
         source(me, &standard_events[CYB_EMPTY_SIG]);
         source = me->effective_;
 
-		// If the current state is the parent, stop the iteration
-		// There is no situation when we do more than one iteration
+        // If the current state is on the path, it is the common ancestor
         for (ptrdiff_t i = 0; i <= top; ++i) {
             if (path[i] == source) {
                 lca = i;
@@ -96,39 +117,61 @@ static void do_transition(CybHsm *me)
         }
     }
 
-    target = path[lca];
-
-    if (lca == 0) {
-        target(me, &standard_events[CYB_ENTRY_SIG]);
-    }
-
+    // lca == 0: the target encloses the source, the transition is local and
+    // the target is not entered again (PNST 1044, 6.3.2)
     for (ptrdiff_t i = lca - 1; i >= 0; --i) {
-        target = path[i];
-        target(me, &standard_events[CYB_ENTRY_SIG]);
+        path[i](me, &standard_events[CYB_ENTRY_SIG]);
     }
 
-    me->current_ = target;
-    me->effective_ = target;
-    me->target_ = NULL;
+    set_current(me, path[0]);
+    return 0;
+}
+
+// Take the transition, then the initial transitions of the entered state:
+// a composite state or a choice answers CYB_INIT_SIG with Q_TRAN()
+static void transition(CybHsm *me)
+{
+    if (do_transition(me) == 0) {
+        while (me->current_(me, &standard_events[CYB_INIT_SIG]) == (CybState)(CYB_RET_TRAN)) {
+            me->effective_ = me->current_;
+            if (do_transition(me) != 0) {
+                break;
+            }
+        }
+    }
+    me->effective_ = me->current_;
 }
 
 void CybHsm_ctor(CybHsm *const me, CybStateHandler initial)
 {
-    me->current_ = initial;
-    me->effective_ = initial;
-    me->target_ = NULL;
+    set_current(me, initial);
+    me->busy_ = 0;
 }
 
 void CybMsm_init(CybHsm *me, const CybEvt *const event)
 {
+    if (me->busy_) {
+        CybHsm_error(me, CYB_ERR_REENTRY);
+        return;
+    }
+    me->busy_ = 1;
+
     me->current_(me, event);
 
     me->effective_ = &CybHsm_top;
-    do_transition(me);
+    transition(me);
+
+    me->busy_ = 0;
 }
 
 CybState CybMsm_dispatch(CybHsm *me, const CybEvt *const event)
 {
+    if (me->busy_) {
+        CybHsm_error(me, CYB_ERR_REENTRY);
+        return (CybState)(CYB_RET_IGNORED);
+    }
+    me->busy_ = 1;
+
     CybState result = me->current_(me, event);
 
     while (result == CYB_RET_SUPER) {
@@ -137,7 +180,7 @@ CybState CybMsm_dispatch(CybHsm *me, const CybEvt *const event)
 
     switch (result) {
     case (CybState)(CYB_RET_TRAN):
-        do_transition(me);
+        transition(me);
         break;
     case (CybState)(CYB_RET_HANDLED):
     case (CybState)(CYB_RET_UNHANDLED):
@@ -148,6 +191,7 @@ CybState CybMsm_dispatch(CybHsm *me, const CybEvt *const event)
         break;
     }
 
+    me->busy_ = 0;
     return result;
 }
 
