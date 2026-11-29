@@ -58,10 +58,9 @@ enum {
     CYB_RET_TRAN,
 };
 
-// The errors reported through CybHsm_on_error
+// The broken contracts reported through CybHsm_on_error
 enum {
     CYB_ERR_DEPTH = 1,  // a transition path deeper than CYB_MAX_DEPTH
-    CYB_ERR_REENTRY,    // a dispatch while the machine is dispatching
     CYB_ERR_CHOICE,     // a choice without a true branch (raised by the handler)
 };
 
@@ -69,7 +68,6 @@ typedef struct {
     CybStateHandler current_;
     CybStateHandler effective_;
     CybStateHandler target_;
-    int busy_;
 } CybHsm;
 
 typedef void (*CybErrorHandler)(CybHsm *const me, int code);

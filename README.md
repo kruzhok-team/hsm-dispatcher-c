@@ -42,8 +42,11 @@ The semantics:
 * a transition to the state itself leaves and enters it; a transition
   between a composite state and its substate is local, the composite state is
   not left (PNST 1044-2025, 6.3.2);
-* an event is processed to completion: a dispatch from a handler or from an
-  interrupt while the machine is dispatching is refused.
+* an event is processed to completion; this is the contract of the caller, as
+  in the event loop of M. Samek (PSiCC2, 2.2.8, 6.3.3): the next event is
+  dispatched from the loop after `CybMsm_dispatch()` returns, never from a
+  handler or an interrupt - an event raised there is kept (a flag, a queue)
+  until the loop takes it.
 
 ## The Interface
 
@@ -53,18 +56,18 @@ The semantics:
 * `CybMsm_dispatch(me, event)`, `CybMsm_simple_dispatch(me, signal)` - one
   event, the result: `CYB_RET_HANDLED`, `CYB_RET_TRAN`, `CYB_RET_IGNORED`;
 * `SIGNAL_DISPATCH(me, signal)` - the same as a statement;
-* `CybHsm_on_error` - the error hook, `NULL` by default: `CYB_ERR_DEPTH` (a
-  path deeper than `CYB_MAX_DEPTH`, 8 unless defined at the build),
-  `CYB_ERR_REENTRY` (a nested dispatch), `CYB_ERR_CHOICE` (raised by a choice
-  handler without a true branch).
+* `CybHsm_on_error` - the hook of the broken contracts, `NULL` by default
+  (the role of `Q_onAssert()` in PSiCC2, 6.7): `CYB_ERR_DEPTH` (a path deeper
+  than `CYB_MAX_DEPTH`, 8 unless defined at the build), `CYB_ERR_CHOICE`
+  (raised by a choice handler without a true branch).
 
 ## Tests
 
     cmake -B build && cd build && ctest
 
 The test drives a hand-written machine through the initial, nested initial,
-self, local, inherited and choice transitions, the depth guard and a nested
-dispatch, and compares the traces.
+self, local, inherited and choice transitions and the depth guard, and
+compares the traces.
 
 ## Installation
 

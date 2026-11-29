@@ -145,33 +145,20 @@ static void transition(CybHsm *me)
 void CybHsm_ctor(CybHsm *const me, CybStateHandler initial)
 {
     set_current(me, initial);
-    me->busy_ = 0;
 }
 
 void CybMsm_init(CybHsm *me, const CybEvt *const event)
 {
-    if (me->busy_) {
-        CybHsm_error(me, CYB_ERR_REENTRY);
-        return;
-    }
-    me->busy_ = 1;
-
     me->current_(me, event);
 
     me->effective_ = &CybHsm_top;
     transition(me);
-
-    me->busy_ = 0;
 }
 
+// The caller runs one event to completion: the next one comes from its loop,
+// never from a handler or an interrupt (PSiCC2, 6.3.3)
 CybState CybMsm_dispatch(CybHsm *me, const CybEvt *const event)
 {
-    if (me->busy_) {
-        CybHsm_error(me, CYB_ERR_REENTRY);
-        return (CybState)(CYB_RET_IGNORED);
-    }
-    me->busy_ = 1;
-
     CybState result = me->current_(me, event);
 
     while (result == CYB_RET_SUPER) {
@@ -191,7 +178,6 @@ CybState CybMsm_dispatch(CybHsm *me, const CybEvt *const event)
         break;
     }
 
-    me->busy_ = 0;
     return result;
 }
 

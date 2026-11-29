@@ -23,7 +23,7 @@
 /*
  * The machine (built with CYB_MAX_DEPTH 4):
  *
- *   A                      RESET/ -> A, NEST/ (a nested dispatch)
+ *   A                      RESET/ -> A
  *     initial -> A1
  *     A1                   GO_A2/ -> A2, SELF/ -> A1, CH/ act1 -> C
  *     C (choice)           [flag]/ act2 -> B, [else]/ -> A2
@@ -49,7 +49,6 @@ enum {
     BACK_SIG,
     BACK2_SIG,
     DEEP_SIG,
-    NEST_SIG,
     NOTHING_SIG,
 };
 
@@ -100,11 +99,6 @@ static CybState st_A(void *const me, const CybEvt *const e)
         return Q_TRAN(&st_A1);
     case RESET_SIG:
         return Q_TRAN(&st_A);
-    case NEST_SIG:
-        if (CybMsm_simple_dispatch((CybHsm *)me, SELF_SIG) != (CybState)(CYB_RET_IGNORED)) {
-            log_step("nested-dispatch-accepted");
-        }
-        return CYB_HANDLED();
     }
     return Q_SUPER(&CybHsm_top);
 }
@@ -223,7 +217,6 @@ static const Step steps[] = {
     {"too deep",              DEEP_SIG,    0, "error:1"},
     {"alive after an error",  BACK_SIG,    0, "B:exit A:entry A1:entry"},
     {"choice, else",          CH_SIG,      0, "act1 A1:exit A2:entry A21:entry"},
-    {"nested dispatch",       NEST_SIG,    0, "error:2"},
     {"ignored",               NOTHING_SIG, 0, ""},
     {"still in A21",          UP_SIG,      0, "A21:exit A2:exit A1:entry"},
 };
