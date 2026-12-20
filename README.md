@@ -74,4 +74,5 @@ compares the traces.
     cmake -B build && cd build && cpack -G DEB
 
 The package installs `hsm.c` and `hsm.h` into `/usr/share/hsm-dispatcher-c`,
-where the code generators (`hsm-to-c`) take them.
+where the code generators (`hsm-to-c`) take them. Where there are no Debian
+packages `pip wheel .` makes the wheel that installs them under the Python prefix.

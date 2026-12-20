@@ -1,0 +1,24 @@
+# the wheel of the dispatcher sources: the code generators installed by pip
+# (hsm-to-c) take them from share/hsm-dispatcher-c under the Python prefix
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hsm-dispatcher-c"
+version = "0.1.0"
+description = "The C dispatcher of hierarchical state machines: the sources for the code generators"
+readme = "README.md"
+requires-python = ">=3.8"
+authors = [{name = "Alexey Fedoseev", email = "aleksey@fedoseev.net"}]
+classifiers = [
+    "License :: OSI Approved :: GNU Lesser General Public License v3 or later (LGPLv3+)",
+    "Programming Language :: C",
+]
+
+[tool.setuptools]
+packages = []
+
+[tool.setuptools.data-files]
+"share/hsm-dispatcher-c" = ["hsm.c", "hsm.h"]
